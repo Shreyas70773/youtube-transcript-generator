@@ -1,4 +1,4 @@
-const { YoutubeTranscript } = require('youtube-transcript');
+const axios = require('axios');
 
 // Extract video ID from URL
 function extractVideoId(url) {
@@ -14,17 +14,95 @@ function extractVideoId(url) {
     return null;
 }
 
-// Get transcript for a video
+// Fetch transcript directly from YouTube
 async function getTranscript(videoId) {
     try {
-        const transcript = await YoutubeTranscript.fetchTranscript(videoId);
+        // Get the video page to find caption tracks
+        const videoUrl = `https://www.youtube.com/watch?v=${videoId}`;
+        const response = await axios.get(videoUrl, {
+            headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Accept-Language': 'en-US,en;q=0.9'
+            }
+        });
         
-        // Format transcript
-        const segments = transcript.map(item => ({
-            text: item.text,
-            start: item.offset / 1000,
-            duration: item.duration / 1000
-        }));
+        const html = response.data;
+        
+        // Extract captions data from the page
+        let captionsData = null;
+        const patterns = [
+            /"captionTracks":(\[.*?\]),\s*"audioTracks"/,
+            /"captionTracks":(\[.*?\]),\s*"translationLanguages"/,
+            /"captionTracks":(\[.*?\])\s*,\s*"/
+        ];
+        
+        for (const pattern of patterns) {
+            const match = html.match(pattern);
+            if (match) {
+                try {
+                    captionsData = JSON.parse(match[1]);
+                    break;
+                } catch (e) {
+                    continue;
+                }
+            }
+        }
+        
+        if (!captionsData || captionsData.length === 0) {
+            return {
+                success: false,
+                video_id: videoId,
+                error: 'No captions available for this video'
+            };
+        }
+        
+        // Find English captions or use first available
+        let captionTrack = captionsData.find(t => 
+            t.languageCode === 'en' || 
+            t.languageCode === 'en-US' || 
+            t.languageCode === 'en-GB' ||
+            t.languageCode?.startsWith('en')
+        );
+        if (!captionTrack) {
+            captionTrack = captionsData[0];
+        }
+        
+        // Fetch the transcript XML
+        const transcriptUrl = captionTrack.baseUrl;
+        const transcriptResponse = await axios.get(transcriptUrl);
+        const transcriptXml = transcriptResponse.data;
+        
+        // Parse XML transcript
+        const segments = [];
+        const textRegex = /<text start="([\d.]+)" dur="([\d.]+)"[^>]*>([\s\S]*?)<\/text>/g;
+        let match;
+        
+        while ((match = textRegex.exec(transcriptXml)) !== null) {
+            const start = parseFloat(match[1]);
+            const duration = parseFloat(match[2]);
+            let text = match[3]
+                .replace(/&amp;/g, '&')
+                .replace(/&lt;/g, '<')
+                .replace(/&gt;/g, '>')
+                .replace(/&quot;/g, '"')
+                .replace(/&#39;/g, "'")
+                .replace(/&nbsp;/g, ' ')
+                .replace(/\\n/g, ' ')
+                .replace(/<[^>]*>/g, '')
+                .trim();
+            
+            if (text) {
+                segments.push({ text, start, duration });
+            }
+        }
+        
+        if (segments.length === 0) {
+            return {
+                success: false,
+                video_id: videoId,
+                error: 'Failed to extract transcript text'
+            };
+        }
         
         const fullText = segments.map(s => s.text).join(' ');
         
@@ -37,22 +115,16 @@ async function getTranscript(videoId) {
         return {
             success: true,
             video_id: videoId,
-            language: 'en',
+            language: captionTrack.languageCode || 'unknown',
             full_text: fullText,
             formatted_text: formattedLines.join('\n')
         };
-    } catch (error) {
-        let errorMsg = error.message || 'Unknown error';
-        if (errorMsg.includes('disabled')) {
-            errorMsg = 'Subtitles are disabled for this video';
-        } else if (errorMsg.includes('unavailable')) {
-            errorMsg = 'Video is unavailable or private';
-        }
         
+    } catch (error) {
         return {
             success: false,
             video_id: videoId,
-            error: errorMsg
+            error: error.message || 'Unknown error occurred'
         };
     }
 }

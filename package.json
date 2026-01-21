@@ -6,6 +6,7 @@
     "dev": "netlify dev"
   },
   "dependencies": {
+    "axios": "^1.13.2",
     "youtube-transcript": "^1.2.1",
     "youtube-transcript-api": "^1.0.0"
   },

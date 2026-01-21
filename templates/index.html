@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YouTube Transcript Generator</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>📝 YouTube Transcript Generator</h1>
+            <p class="subtitle">Extract transcripts from multiple YouTube videos instantly</p>
+        </header>
+
+        <main>
+            <section class="input-section">
+                <label for="urls">Paste YouTube URLs (one per line):</label>
+                <textarea id="urls" placeholder="https://www.youtube.com/watch?v=...
+https://youtu.be/...
+https://www.youtube.com/watch?v=..."></textarea>
+                
+                <div class="button-group">
+                    <button id="viewBtn" class="btn btn-primary">
+                        <span class="icon">👁️</span> View Transcripts
+                    </button>
+                    <button id="downloadBtn" class="btn btn-secondary">
+                        <span class="icon">📦</span> Download as ZIP
+                    </button>
+                </div>
+            </section>
+
+            <div id="loading" class="loading hidden">
+                <div class="spinner"></div>
+                <p>Extracting transcripts...</p>
+            </div>
+
+            <section id="results" class="results-section hidden">
+                <div class="results-header">
+                    <h2>Results</h2>
+                    <span id="resultCount"></span>
+                </div>
+                <div id="transcriptList"></div>
+            </section>
+        </main>
+
+        <footer>
+            <p>Made with ❤️ | Powered by YouTube Transcript API</p>
+        </footer>
+    </div>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>

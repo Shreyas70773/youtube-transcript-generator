@@ -1,4 +1,4 @@
-const axios = require('axios');
+const https = require('https');
 
 // Extract video ID from URL
 function extractVideoId(url) {
@@ -14,124 +14,152 @@ function extractVideoId(url) {
     return null;
 }
 
-// Fetch transcript directly from YouTube with timeout
-async function getTranscript(videoId) {
-    try {
-        // Get the video page to find caption tracks
-        const videoUrl = `https://www.youtube.com/watch?v=${videoId}`;
-        const response = await axios.get(videoUrl, {
-            timeout: 5000,
-            headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+// Simple HTTPS GET request
+function httpsGet(url) {
+    return new Promise((resolve, reject) => {
+        const req = https.get(url, { 
+            headers: { 
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
                 'Accept-Language': 'en-US,en;q=0.9'
-            }
+            },
+            timeout: 8000
+        }, (res) => {
+            let data = '';
+            res.on('data', chunk => data += chunk);
+            res.on('end', () => resolve({ status: res.statusCode, data }));
         });
+        req.on('error', reject);
+        req.on('timeout', () => { req.destroy(); reject(new Error('timeout')); });
+    });
+}
+
+// Try multiple methods to get transcript
+async function getTranscript(videoId) {
+    // Method 1: Try youtubetranscript.com API (free, no auth)
+    try {
+        const apiUrl = `https://youtubetranscript.com/?server_vid2=${videoId}`;
+        const response = await httpsGet(apiUrl);
         
-        const html = response.data;
-        
-        // Extract captions data from the page
-        let captionsData = null;
-        const patterns = [
-            /"captionTracks":(\[.*?\]),\s*"audioTracks"/,
-            /"captionTracks":(\[.*?\]),\s*"translationLanguages"/,
-            /"captionTracks":(\[.*?\])\s*,\s*"/
-        ];
-        
-        for (const pattern of patterns) {
-            const match = html.match(pattern);
-            if (match) {
+        if (response.status === 200 && response.data) {
+            const segments = [];
+            // Parse the XML response
+            const textRegex = /<text start="([\d.]+)" dur="([\d.]+)"[^>]*>([\s\S]*?)<\/text>/g;
+            let match;
+            
+            while ((match = textRegex.exec(response.data)) !== null) {
+                const start = parseFloat(match[1]);
+                let text = match[3]
+                    .replace(/&amp;/g, '&')
+                    .replace(/&lt;/g, '<')
+                    .replace(/&gt;/g, '>')
+                    .replace(/&quot;/g, '"')
+                    .replace(/&#39;/g, "'")
+                    .replace(/&nbsp;/g, ' ')
+                    .replace(/<[^>]*>/g, '')
+                    .trim();
+                
+                if (text) {
+                    segments.push({ text, start });
+                }
+            }
+            
+            if (segments.length > 0) {
+                const fullText = segments.map(s => s.text).join(' ');
+                const formattedLines = segments.map(s => {
+                    const minutes = Math.floor(s.start / 60);
+                    const seconds = Math.floor(s.start % 60);
+                    return `[${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}] ${s.text}`;
+                });
+                
+                return {
+                    success: true,
+                    video_id: videoId,
+                    language: 'en',
+                    full_text: fullText,
+                    formatted_text: formattedLines.join('\n')
+                };
+            }
+        }
+    } catch (e) {
+        // Continue to next method
+    }
+    
+    // Method 2: Try direct YouTube innertube API
+    try {
+        const response = await httpsGet(`https://www.youtube.com/watch?v=${videoId}`);
+        if (response.status === 200) {
+            const html = response.data;
+            
+            // Find caption tracks
+            const captionMatch = html.match(/"captionTracks":(\[.*?\])/);
+            if (captionMatch) {
+                let captionsData;
                 try {
-                    captionsData = JSON.parse(match[1]);
-                    break;
+                    captionsData = JSON.parse(captionMatch[1]);
                 } catch (e) {
-                    continue;
+                    // Try cleaning up the JSON
+                    const cleaned = captionMatch[1].replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+                    captionsData = JSON.parse(cleaned);
+                }
+                
+                if (captionsData && captionsData.length > 0) {
+                    // Find English or first available
+                    let track = captionsData.find(t => t.languageCode?.startsWith('en')) || captionsData[0];
+                    
+                    if (track && track.baseUrl) {
+                        const transcriptResp = await httpsGet(track.baseUrl);
+                        if (transcriptResp.status === 200) {
+                            const segments = [];
+                            const textRegex = /<text start="([\d.]+)" dur="([\d.]+)"[^>]*>([\s\S]*?)<\/text>/g;
+                            let match;
+                            
+                            while ((match = textRegex.exec(transcriptResp.data)) !== null) {
+                                const start = parseFloat(match[1]);
+                                let text = match[3]
+                                    .replace(/&amp;/g, '&')
+                                    .replace(/&lt;/g, '<')
+                                    .replace(/&gt;/g, '>')
+                                    .replace(/&quot;/g, '"')
+                                    .replace(/&#39;/g, "'")
+                                    .replace(/&nbsp;/g, ' ')
+                                    .replace(/<[^>]*>/g, '')
+                                    .trim();
+                                
+                                if (text) {
+                                    segments.push({ text, start });
+                                }
+                            }
+                            
+                            if (segments.length > 0) {
+                                const fullText = segments.map(s => s.text).join(' ');
+                                const formattedLines = segments.map(s => {
+                                    const minutes = Math.floor(s.start / 60);
+                                    const seconds = Math.floor(s.start % 60);
+                                    return `[${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}] ${s.text}`;
+                                });
+                                
+                                return {
+                                    success: true,
+                                    video_id: videoId,
+                                    language: track.languageCode || 'unknown',
+                                    full_text: fullText,
+                                    formatted_text: formattedLines.join('\n')
+                                };
+                            }
+                        }
+                    }
                 }
             }
         }
-        
-        if (!captionsData || captionsData.length === 0) {
-            return {
-                success: false,
-                video_id: videoId,
-                error: 'No captions available for this video'
-            };
-        }
-        
-        // Find English captions or use first available
-        let captionTrack = captionsData.find(t => 
-            t.languageCode === 'en' || 
-            t.languageCode === 'en-US' || 
-            t.languageCode === 'en-GB' ||
-            t.languageCode?.startsWith('en')
-        );
-        if (!captionTrack) {
-            captionTrack = captionsData[0];
-        }
-        
-        // Fetch the transcript XML
-        const transcriptUrl = captionTrack.baseUrl;
-        const transcriptResponse = await axios.get(transcriptUrl, { timeout: 5000 });
-        const transcriptXml = transcriptResponse.data;
-        
-        // Parse XML transcript
-        const segments = [];
-        const textRegex = /<text start="([\d.]+)" dur="([\d.]+)"[^>]*>([\s\S]*?)<\/text>/g;
-        let match;
-        
-        while ((match = textRegex.exec(transcriptXml)) !== null) {
-            const start = parseFloat(match[1]);
-            const duration = parseFloat(match[2]);
-            let text = match[3]
-                .replace(/&amp;/g, '&')
-                .replace(/&lt;/g, '<')
-                .replace(/&gt;/g, '>')
-                .replace(/&quot;/g, '"')
-                .replace(/&#39;/g, "'")
-                .replace(/&nbsp;/g, ' ')
-                .replace(/\\n/g, ' ')
-                .replace(/<[^>]*>/g, '')
-                .trim();
-            
-            if (text) {
-                segments.push({ text, start, duration });
-            }
-        }
-        
-        if (segments.length === 0) {
-            return {
-                success: false,
-                video_id: videoId,
-                error: 'Failed to extract transcript text'
-            };
-        }
-        
-        const fullText = segments.map(s => s.text).join(' ');
-        
-        const formattedLines = segments.map(s => {
-            const minutes = Math.floor(s.start / 60);
-            const seconds = Math.floor(s.start % 60);
-            return `[${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}] ${s.text}`;
-        });
-        
-        return {
-            success: true,
-            video_id: videoId,
-            language: captionTrack.languageCode || 'unknown',
-            full_text: fullText,
-            formatted_text: formattedLines.join('\n')
-        };
-        
-    } catch (error) {
-        let errMsg = error.message || 'Unknown error';
-        if (error.code === 'ECONNABORTED' || errMsg.includes('timeout')) {
-            errMsg = 'Request timed out - try again';
-        }
-        return {
-            success: false,
-            video_id: videoId,
-            error: errMsg
-        };
+    } catch (e) {
+        // Continue
     }
+    
+    return {
+        success: false,
+        video_id: videoId,
+        error: 'Could not extract transcript. The video may not have captions available.'
+    };
 }
 
 exports.handler = async (event) => {

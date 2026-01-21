@@ -1,0 +1,15 @@
+{
+  "name": "youtube-transcript-generator",
+  "version": "1.0.0",
+  "description": "YouTube Transcript Generator with Netlify Functions",
+  "scripts": {
+    "dev": "netlify dev"
+  },
+  "dependencies": {
+    "youtube-transcript": "^1.2.1",
+    "youtube-transcript-api": "^1.0.0"
+  },
+  "devDependencies": {
+    "netlify-cli": "^17.0.0"
+  }
+}

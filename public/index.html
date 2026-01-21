@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YouTube Transcript Generator</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Login Screen -->
+    <div id="loginScreen" class="login-screen">
+        <div class="login-box">
+            <h1>🔒 Private Access</h1>
+            <p>Enter credentials to continue</p>
+            <form id="loginForm">
+                <input type="text" id="username" placeholder="Username" required>
+                <input type="password" id="password" placeholder="Password" required>
+                <button type="submit" class="btn btn-primary">Login</button>
+                <p id="loginError" class="error-text hidden">Invalid credentials</p>
+            </form>
+        </div>
+    </div>
+
+    <!-- Main App (hidden until authenticated) -->
+    <div id="mainApp" class="container hidden">
+        <header>
+            <h1>📝 YouTube Transcript Generator</h1>
+            <p class="subtitle">Extract transcripts from multiple YouTube videos instantly</p>
+            <button id="logoutBtn" class="btn-logout">Logout</button>
+        </header>
+
+        <main>
+            <section class="input-section">
+                <label for="urls">Paste YouTube URLs (one per line):</label>
+                <textarea id="urls" placeholder="https://www.youtube.com/watch?v=...
+https://youtu.be/...
+https://www.youtube.com/watch?v=..."></textarea>
+                
+                <div class="button-group">
+                    <button id="viewBtn" class="btn btn-primary">
+                        <span class="icon">👁️</span> View Transcripts
+                    </button>
+                    <button id="downloadBtn" class="btn btn-secondary">
+                        <span class="icon">📦</span> Download as ZIP
+                    </button>
+                </div>
+            </section>
+
+            <div id="loading" class="loading hidden">
+                <div class="spinner"></div>
+                <p>Extracting transcripts...</p>
+            </div>
+
+            <section id="results" class="results-section hidden">
+                <div class="results-header">
+                    <h2>Results</h2>
+                    <span id="resultCount"></span>
+                </div>
+                <div id="transcriptList"></div>
+            </section>
+        </main>
+
+        <footer>
+            <p>Made with ❤️ | Private Use Only</p>
+        </footer>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>

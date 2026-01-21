@@ -14,12 +14,13 @@ function extractVideoId(url) {
     return null;
 }
 
-// Fetch transcript directly from YouTube
+// Fetch transcript directly from YouTube with timeout
 async function getTranscript(videoId) {
     try {
         // Get the video page to find caption tracks
         const videoUrl = `https://www.youtube.com/watch?v=${videoId}`;
         const response = await axios.get(videoUrl, {
+            timeout: 5000,
             headers: {
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
                 'Accept-Language': 'en-US,en;q=0.9'
@@ -69,7 +70,7 @@ async function getTranscript(videoId) {
         
         // Fetch the transcript XML
         const transcriptUrl = captionTrack.baseUrl;
-        const transcriptResponse = await axios.get(transcriptUrl);
+        const transcriptResponse = await axios.get(transcriptUrl, { timeout: 5000 });
         const transcriptXml = transcriptResponse.data;
         
         // Parse XML transcript
@@ -121,10 +122,14 @@ async function getTranscript(videoId) {
         };
         
     } catch (error) {
+        let errMsg = error.message || 'Unknown error';
+        if (error.code === 'ECONNABORTED' || errMsg.includes('timeout')) {
+            errMsg = 'Request timed out - try again';
+        }
         return {
             success: false,
             video_id: videoId,
-            error: error.message || 'Unknown error occurred'
+            error: errMsg
         };
     }
 }
@@ -162,24 +167,26 @@ exports.handler = async (event) => {
             };
         }
 
-        // Limit to prevent abuse
-        const limitedUrls = urls.slice(0, 20);
+        // Limit to 5 videos to prevent timeout (process in parallel)
+        const limitedUrls = urls.slice(0, 5);
         
-        const results = [];
-        for (const url of limitedUrls) {
+        // Process videos in parallel for speed
+        const promises = limitedUrls.map(async (url) => {
             const videoId = extractVideoId(url);
             if (videoId) {
                 const result = await getTranscript(videoId);
                 result.url = url;
-                results.push(result);
+                return result;
             } else {
-                results.push({
+                return {
                     success: false,
                     url: url,
                     error: 'Invalid YouTube URL'
-                });
+                };
             }
-        }
+        });
+        
+        const results = await Promise.all(promises);
 
         return {
             statusCode: 200,

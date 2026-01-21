@@ -11,7 +11,7 @@ function simpleHash(str) {
 
 // Credentials check (hashed for basic obfuscation)
 // Default: username = "admin", password = "transcript2026"
-const VALID_HASH = "-1225036918"; // Hash of "admin:transcript2026"
+const VALID_HASH = "1815857475"; // Hash of "admin:transcript2026"
 
 function checkCredentials(username, password) {
     const combined = `${username}:${password}`;
